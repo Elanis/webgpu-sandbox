@@ -1,3 +1,8 @@
+if (!navigator.gpu) {
+	alert('Error: WebGPU not supported on your browser !')
+	throw new Error('WebGPU not supported on your browser !');
+}
+
 const PRESENTATION_FORMAT = navigator.gpu.getPreferredCanvasFormat();
 
 const FRAGMENT_SHADER = `
