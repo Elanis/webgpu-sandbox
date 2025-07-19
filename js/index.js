@@ -7,39 +7,65 @@ const PRESENTATION_FORMAT = navigator.gpu.getPreferredCanvasFormat();
 
 const FRAGMENT_SHADER = `
 	@fragment
-	fn main(@location(0) inColor : vec3<f32>) -> @location(0) vec4<f32> {
-		return vec4<f32>(inColor, 1.0);
+	fn main() -> @location(0) vec4<f32> {
+		return vec4f(0, 1, 1, 1);
 	}
 `;
 
 const VERTEX_SHADER = `
-	const positions = array<vec2<f32>, 3>(
-		vec2<f32>(0.0, 0.5),
-		vec2<f32>(-0.5, -0.5),
-		vec2<f32>(0.5, -0.5)
-	);
-
-	const colors = array<vec3<f32>, 3>(
-		vec3<f32>(1.0, 0.0, 0.0),
-		vec3<f32>(0.0, 1.0, 0.0),
-		vec3<f32>(0.0, 0.0, 1.0)
-	);
+	struct Vertex {
+		@location(0) position: vec2<f32>,
+		@location(1) size: f32,
+	};
+ 
+	struct Uniforms {
+		resolution: vec2f,
+	};
 
 	struct VertexOutput {
-		@builtin(position) Position : vec4<f32>,
-		@location(0) fragColor : vec3<f32>
+		@builtin(position) Position : vec4<f32>
 	};
+
+	const points = array<vec2<f32>, 6>(
+		vec2<f32>(-1.0, -1.0),
+		vec2<f32>( 1.0, -1.0),
+		vec2<f32>(-1.0,  1.0),
+		vec2<f32>(-1.0,  1.0),
+		vec2<f32>( 1.0, -1.0),
+		vec2<f32>( 1.0,  1.0),
+	);
+
+	@group(0) @binding(0) var<uniform> uni: Uniforms;
   
 	@vertex
-	fn main(@builtin(vertex_index) VertexIndex : u32) -> VertexOutput {
+	fn main(
+		vert: Vertex,
+		@builtin(vertex_index) vNdx: u32
+	) -> VertexOutput {
 		var vertexOutput : VertexOutput;
+		let pos = points[vNdx];
 
-		vertexOutput.Position = vec4<f32>(positions[VertexIndex], 0.0, 1.0);
-		vertexOutput.fragColor = colors[VertexIndex];
+		vertexOutput.Position = vec4f(vert.position + pos * vert.size / uni.resolution, 0, 1);
 
 		return vertexOutput;
 	}
 `;
+
+const kNumPoints = 100;
+
+function getRandomPoints() {
+	const rand = (min, max) => min + Math.random() * (max - min);
+
+	const vertexData = new Float32Array(kNumPoints * 3);
+	for (let i = 0; i < kNumPoints; ++i) {
+		const offset = i * 3;
+		vertexData[offset + 0] = rand(-1, 1);
+		vertexData[offset + 1] = rand(-1, 1);
+		vertexData[offset + 2] = rand(1, 32);
+	}
+
+	return vertexData;
+}
 
 const devicePixelRatio = window.devicePixelRatio || 1;
 const presentationSize = [
@@ -79,7 +105,15 @@ const sampleCount = 4;
 		layout: 'auto',
 		vertex: {
 			module: vertexShaderModule,
-			entryPoint: 'main'
+			entryPoint: 'main',
+			buffers: [{
+				arrayStride: (2 + 1) * 4, // 3 floats, 4 bytes each
+				stepMode: 'instance',
+				attributes: [
+					{ shaderLocation: 0, offset: 0, format: 'float32x2' },  // position
+					{ shaderLocation: 1, offset: 8, format: 'float32' },  // size
+				],
+			}]
 		},
 		fragment: {
 			module: fragmentShaderModule,
@@ -92,7 +126,7 @@ const sampleCount = 4;
 			topology: 'triangle-list'
 		},
 		multisample: {
-			count: 4,
+			count: sampleCount,
 		},
 	});
 
@@ -100,6 +134,22 @@ const sampleCount = 4;
 	 * Render
 	 */
 	const commandEncoder = device.createCommandEncoder();
+
+	const uniformValues = new Float32Array(2);
+	const uniformBuffer = device.createBuffer({
+		size: uniformValues.byteLength,
+		usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+	});
+	const kResolutionOffset = 0;
+	const resolutionValue = uniformValues.subarray(kResolutionOffset, kResolutionOffset + 2);
+
+	const bindGroup = device.createBindGroup({
+		layout: pipeline.getBindGroupLayout(0),
+		entries: [
+			{ binding: 0, resource: { buffer: uniformBuffer } },
+		],
+	});
+
 	const texture = device.createTexture({
 		size: presentationSize,
 		sampleCount,
@@ -123,9 +173,22 @@ const sampleCount = 4;
 		}]
 	};
 
+	resolutionValue.set([texture.width, texture.height]);
+	device.queue.writeBuffer(uniformBuffer, 0, uniformValues);
+
+	const vertexData = getRandomPoints();
+	console.log(vertexData);
+	const vertexBuffer = device.createBuffer({
+		size: vertexData.byteLength,
+		usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+	});
+	device.queue.writeBuffer(vertexBuffer, 0, vertexData);
+
 	const pass = commandEncoder.beginRenderPass(renderPassDescriptor);
 	pass.setPipeline(pipeline);
-	pass.draw(3, 1, 0, 0);
+	pass.setVertexBuffer(0, vertexBuffer);
+	pass.setBindGroup(0, bindGroup);
+	pass.draw(6, kNumPoints);
 	pass.end();
 
 	device.queue.submit([commandEncoder.finish()]);
