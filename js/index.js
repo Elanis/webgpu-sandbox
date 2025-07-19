@@ -67,6 +67,20 @@ function getRandomPoints() {
 	return vertexData;
 }
 
+const radius = 0.9;
+function getCirclePoints() {
+	const vertexData = new Float32Array(kNumPoints * 3);
+	for (let i = 0; i < kNumPoints; ++i) {
+		const angle = i * 2 * Math.PI / kNumPoints;
+		const offset = i * 3;
+		vertexData[offset + 0] = Math.sin(angle) * radius;
+		vertexData[offset + 1] = Math.cos(angle) * radius;
+		vertexData[offset + 2] = 5;
+	}
+
+	return vertexData;
+}
+
 const devicePixelRatio = window.devicePixelRatio || 1;
 const presentationSize = [
 	canvas.clientWidth * devicePixelRatio,
@@ -176,7 +190,7 @@ const sampleCount = 4;
 	resolutionValue.set([texture.width, texture.height]);
 	device.queue.writeBuffer(uniformBuffer, 0, uniformValues);
 
-	const vertexData = getRandomPoints();
+	const vertexData = getCirclePoints();
 	console.log(vertexData);
 	const vertexBuffer = device.createBuffer({
 		size: vertexData.byteLength,
